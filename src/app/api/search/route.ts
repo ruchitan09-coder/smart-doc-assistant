@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { embedQuery } from "@/lib/embeddings";
-import { findRelevantChunks } from "@/lib/vector";
+import { findRelevantChunks, hybridSearchChunks, type RetrievedChunk } from "@/lib/vector";
 
 export const runtime = "nodejs";
 
@@ -25,7 +25,15 @@ export async function GET(request: Request) {
   if (documentIds.length === 0) return NextResponse.json({ results: [] });
 
   const queryEmbedding = await embedQuery(q);
-  const matches = await findRelevantChunks(queryEmbedding, documentIds, 10);
+  // Hybrid search (semantic + keyword) so exact terms and IDs are found too;
+  // falls back to plain vector search if the keyword side is unavailable.
+  let matches: RetrievedChunk[];
+  try {
+    matches = await hybridSearchChunks(q, queryEmbedding, documentIds, { limit: 10 });
+  } catch (err) {
+    console.error("Hybrid search failed; using vector search:", err instanceof Error ? err.message : err);
+    matches = await findRelevantChunks(queryEmbedding, documentIds, 10);
+  }
 
   return NextResponse.json({
     results: matches.map((m) => ({
@@ -33,7 +41,7 @@ export async function GET(request: Request) {
       fileName: m.fileName,
       pageNumber: m.pageNumber,
       excerpt: m.content.slice(0, 300),
-      relevance: (1 - m.distance).toFixed(3), // cosine distance -> similarity
+      relevance: Math.max(0, 1 - m.distance).toFixed(3), // cosine distance -> similarity
     })),
   });
 }

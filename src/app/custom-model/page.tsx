@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 import { CustomModelClient } from "@/components/custom-model-client";
 import { DOCUMENT_CLASSES, CLASS_LABELS, LOCAL_MODEL_VERSION } from "@/lib/classifier";
+import { getRemoteHealth, describeModelKind } from "@/lib/classifier/remote";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,8 @@ export default async function CustomModelPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/sign-in");
 
-  const [readyDocuments, predictions] = await Promise.all([
+  const [health, readyDocuments, predictions] = await Promise.all([
+    getRemoteHealth(),
     prisma.document.findMany({
       where: { ownerId: user.id, processingStatus: "READY" },
       select: { id: true, fileName: true },
@@ -28,7 +30,16 @@ export default async function CustomModelPage() {
     }),
   ]);
 
-  const isRemoteConfigured = Boolean(process.env.MODEL_API_URL);
+  // What is really classifying documents right now: the Python service when it
+  // is configured AND answering, otherwise the built-in classifier (the app
+  // falls back to it automatically if the service is down).
+  const remoteActive = health.configured && health.online;
+  const activeModel = remoteActive
+    ? `Python service · ${describeModelKind(health.modelKind)}`
+    : health.configured
+      ? "Built-in (Python service offline)"
+      : "Built-in (in-app)";
+  const activeVersion = remoteActive ? health.modelVersion ?? "unknown" : LOCAL_MODEL_VERSION;
 
   return (
     <div>
@@ -44,13 +55,13 @@ export default async function CustomModelPage() {
           <Card className="p-5">
             <p className="text-sm text-gray-500">Active model</p>
             <p className="text-lg font-semibold mt-1 text-brand-500">
-              {isRemoteConfigured ? "Remote (Python service)" : "Local (in-app)"}
+              {activeModel}
             </p>
           </Card>
           <Card className="p-5">
             <p className="text-sm text-gray-500">Model version</p>
             <p className="text-lg font-semibold mt-1 text-brand-500">
-              {isRemoteConfigured ? "set by ml/service" : LOCAL_MODEL_VERSION}
+              {activeVersion}
             </p>
           </Card>
           <Card className="p-5">
@@ -75,9 +86,11 @@ export default async function CustomModelPage() {
             ))}
           </div>
           <p className="text-xs text-gray-400 mt-4">
-            {isRemoteConfigured
-              ? "Predictions are served by the trained model in ml/ (DistilBERT or TF-IDF baseline), running as its own inference service."
-              : "Running on the built-in TF-IDF + logistic regression classifier (trains in-process, no external service). Set MODEL_API_URL to switch to the trained Python model in ml/ instead — see ml/README.md."}
+            {remoteActive
+              ? "Predictions are served by the Python inference service in ml/ (FastAPI), which loads the model you trained there. The result decides the document type badge and the starter questions in chat."
+              : health.configured
+                ? "MODEL_API_URL is set but the Python service did not answer, so documents are being classified by the built-in classifier. Start it with `npm run ml:serve` (see ml/README.md)."
+                : "Running on the built-in TF-IDF + logistic regression classifier (trains in-process, no external service). To use the trained Python model in ml/ instead, start the service and set MODEL_API_URL — see ml/README.md."}
           </p>
         </Card>
 

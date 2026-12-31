@@ -1,0 +1,20 @@
+[
+  {
+    "id": "exact-figure",
+    "documentFileName": "your-document.pdf",
+    "question": "What accuracy did the model achieve on the test set?",
+    "mustContain": ["accuracy", "test set"]
+  },
+  {
+    "id": "exact-identifier",
+    "documentFileName": "your-document.pdf",
+    "question": "What does clause 7.2 say?",
+    "mustContain": ["7.2"]
+  },
+  {
+    "id": "meaning-not-keywords",
+    "documentFileName": "your-document.pdf",
+    "question": "How did they check that the results were reliable?",
+    "mustContain": ["cross-validation"]
+  }
+]

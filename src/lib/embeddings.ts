@@ -7,16 +7,26 @@
 // (not Edge runtime, and not client components) -- see the
 // `export const runtime = "nodejs"` line in each API route that uses it.
 
-import { pipeline, type FeatureExtractionPipeline } from "@xenova/transformers";
+import { pipeline, env, type FeatureExtractionPipeline } from "@xenova/transformers";
+
+// On Vercel the project folder is read-only; only the temp directory is
+// writable, so the model download must be cached there.
+if (process.env.VERCEL) {
+  env.cacheDir = "/tmp/transformers-cache";
+}
 
 let embedderPromise: Promise<FeatureExtractionPipeline> | null = null;
 
 function getEmbedder() {
   if (!embedderPromise) {
-    embedderPromise = pipeline(
-      "feature-extraction",
-      "Xenova/all-MiniLM-L6-v2"
-    ) as Promise<FeatureExtractionPipeline>;
+    embedderPromise = (
+      pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2") as Promise<FeatureExtractionPipeline>
+    ).catch((err) => {
+      // Don't cache a failed load (e.g. a network blip on first download):
+      // otherwise every later request would fail until the server restarts.
+      embedderPromise = null;
+      throw err;
+    });
   }
   return embedderPromise;
 }

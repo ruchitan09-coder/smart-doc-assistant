@@ -18,12 +18,22 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { action, documentIds } = await request.json();
+  let body: { action?: unknown; documentIds?: unknown } | null = null;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON" }, { status: 400 });
+  }
+  const { action, documentIds } = body ?? {};
 
   if (action !== "delete" && action !== "reclassify") {
     return NextResponse.json({ error: "action must be 'delete' or 'reclassify'" }, { status: 400 });
   }
-  if (!Array.isArray(documentIds) || documentIds.length === 0) {
+  if (
+    !Array.isArray(documentIds) ||
+    documentIds.length === 0 ||
+    documentIds.some((id) => typeof id !== "string")
+  ) {
     return NextResponse.json({ error: "documentIds must be a non-empty array" }, { status: 400 });
   }
   if (documentIds.length > MAX_BATCH) {

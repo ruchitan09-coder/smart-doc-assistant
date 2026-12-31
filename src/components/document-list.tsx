@@ -6,6 +6,7 @@ import { Card } from "./ui/card";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { fileTypeIcon, statusPillClass } from "@/lib/ui-helpers";
+import { DocClassBadge } from "./doc-class-badge";
 
 interface Doc {
   id: string;
@@ -15,6 +16,8 @@ interface Doc {
   processingStatus: string;
   pageCount: number | null;
   createdAt: string;
+  docClass?: string | null;
+  docClassConfidence?: number | null;
 }
 
 export function DocumentList({ documents }: { documents: Doc[] }) {
@@ -182,7 +185,10 @@ export function DocumentList({ documents }: { documents: Doc[] }) {
                   <span className="truncate">{doc.fileName}</span>
                 </Link>
               </label>
-              <span className={statusPillClass(doc.processingStatus)}>{doc.processingStatus}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <DocClassBadge docClass={doc.docClass ?? null} confidence={doc.docClassConfidence ?? null} />
+                <span className={statusPillClass(doc.processingStatus)}>{doc.processingStatus}</span>
+              </div>
             </div>
             <p className="text-xs text-gray-500 mt-1 pl-6">
               {doc.fileType.toUpperCase()} · {(doc.fileSizeBytes / 1024).toFixed(0)} KB

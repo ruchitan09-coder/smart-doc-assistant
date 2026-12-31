@@ -41,6 +41,8 @@ model User {
 
   documents     Document[]
   conversations Conversation[]
+  usageLogs     UsageLog[]
+  cacheEntries  SemanticCacheEntry[]
 }
 
 model Document {
@@ -181,4 +183,50 @@ model ModelPrediction {
   createdAt      DateTime @default(now())
 
   @@index([documentId])
+}
+
+// One row per answered question: which model, how the answer was produced
+// (hybrid search, agent, cache, ...), token counts, time to first token, total
+// latency and estimated cost. Summarised on the dashboard (src/lib/usage.ts,
+// written with raw SQL so it works with an already generated client).
+model UsageLog {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId    String?
+  model             String
+  mode              String // hybrid | vector | overview | comparison | agent | smalltalk | cache
+  cached            Boolean  @default(false)
+  promptTokens      Int      @default(0)
+  completionTokens  Int      @default(0)
+  tokensEstimated   Boolean  @default(false) // true when the provider reported no usage and we estimated
+  ttftMs            Int? // time to first token; null for cached answers
+  latencyMs         Int      @default(0)
+  costUsd           Float    @default(0)
+  retrievedChunks   Int      @default(0)
+  groundingWarnings Int      @default(0) // verifier warnings: unsupported figures + invalid citations
+  createdAt         DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// Stored answers for repeated first questions about the same documents. See
+// src/lib/semantic-cache.ts for the rules that keep it safe (per user, per
+// exact document state, near-identical questions only, 7-day expiry). The
+// embedding is a pgvector column, so it is read/written with raw SQL.
+model SemanticCacheEntry {
+  id        String                 @id @default(uuid())
+  ownerId   String
+  owner     User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  docKey    String // hash of the selected documents and their last-modified times
+  question  String
+  embedding Unsupported("vector(384)")?
+  answer    String
+  sources   Json
+  followUps Json
+  hitCount  Int                    @default(0)
+  lastHitAt DateTime?
+  createdAt DateTime               @default(now())
+
+  @@index([ownerId, docKey])
 }

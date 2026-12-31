@@ -11,9 +11,15 @@ If neither has been trained yet, falls back further to a small built-in
 keyword heuristic so the endpoint never 500s -- train a real model with the
 scripts in ml/training/ to replace it.
 
-Run locally:
+Run locally (from the project root):
     pip install -r ml/service/requirements.txt
-    uvicorn ml.service.main:app --host 0.0.0.0 --port 8000
+    python -m uvicorn ml.service.main:app --host 0.0.0.0 --port 8000
+or simply:  npm run ml:serve
+
+The model is loaded when the service starts, not on the first request, so the
+first document classified after a restart is not slow (the Next.js app only
+waits a few seconds for an answer before falling back to its built-in
+classifier).
 
 Then point the Next.js app at it:
     MODEL_API_URL="http://localhost:8000"
@@ -21,6 +27,8 @@ Then point the Next.js app at it:
 import json
 import re
 import sys
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Callable, Dict, Optional
 
@@ -34,7 +42,19 @@ ML_ROOT = Path(__file__).resolve().parents[1]
 TRANSFORMER_DIR = ML_ROOT / "models" / "distilbert_classifier"
 BASELINE_DIR = ML_ROOT / "models" / "tfidf_baseline"
 
-app = FastAPI(title="Document Classifier Inference Service", version="1.0")
+# Anything beyond this is cut off before classification. Document type is clear
+# from the opening pages, and this keeps one huge request from tying up the service.
+MAX_TEXT_CHARS = 20_000
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Load the model once at startup (see module docstring).
+    get_model()
+    yield
+
+
+app = FastAPI(title="Document Classifier Inference Service", version="1.1", lifespan=lifespan)
 
 
 class PredictRequest(BaseModel):
@@ -55,6 +75,7 @@ class LoadedModel:
 
 
 _model: Optional[LoadedModel] = None
+_model_lock = threading.Lock()
 
 
 def _try_load_transformer() -> Optional[LoadedModel]:
@@ -147,20 +168,47 @@ def get_model() -> LoadedModel:
     if _model is not None:
         return _model
 
-    _model = _try_load_transformer() or _try_load_baseline()
-    if _model is None:
-        _model = LoadedModel()
-        _model.kind = "heuristic"
-        _model.version = "keyword-heuristic-v0"
-        _model.predict_fn = _heuristic_predict
+    # Requests are handled on several threads; without the lock two of them
+    # arriving together before the model is loaded would each load it.
+    with _model_lock:
+        if _model is not None:
+            return _model
+
+        loaded = _try_load_transformer() or _try_load_baseline()
+        if loaded is None:
+            loaded = LoadedModel()
+            loaded.kind = "heuristic"
+            loaded.version = "keyword-heuristic-v0"
+            loaded.predict_fn = _heuristic_predict
+        _model = loaded
 
     return _model
+
+
+@app.get("/")
+def root():
+    """A landing response: the bare address is what people open in a browser first."""
+    model = get_model()
+    return {
+        "service": "Document classifier inference service",
+        "model_kind": model.kind,  # "transformer" | "baseline" | "heuristic" (heuristic = nothing trained yet)
+        "model_version": model.version,
+        "endpoints": {
+            "health": "GET /health",
+            "interactive_docs": "GET /docs",
+            "classify": 'POST /predict with {"text": "..."}',
+        },
+    }
 
 
 @app.get("/health")
 def health():
     model = get_model()
-    return {"status": "ok", "model_kind": model.kind, "model_version": model.version}
+    return {
+        "status": "ok",
+        "model_kind": model.kind,  # "transformer" | "baseline" | "heuristic"
+        "model_version": model.version,
+    }
 
 
 @app.post("/predict", response_model=PredictResponse)
@@ -169,7 +217,7 @@ def predict(request: PredictRequest):
         raise HTTPException(status_code=400, detail="text must not be empty")
 
     model = get_model()
-    cleaned = clean_text(request.text)
+    cleaned = clean_text(request.text[:MAX_TEXT_CHARS])
     scores = model.predict_fn(cleaned)
     best_label = max(scores, key=scores.get)
 

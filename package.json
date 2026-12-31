@@ -12,7 +12,12 @@
     "postinstall": "prisma generate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "ml:install": "python -m pip install -r ml/requirements.txt -r ml/service/requirements.txt",
+    "ml:train": "python ml/training/train_tfidf_baseline.py",
+    "ml:train:bert": "python ml/training/train_transformer.py",
+    "ml:serve": "python -m uvicorn ml.service.main:app --host 127.0.0.1 --port 8000",
+    "eval:rag": "vitest run --config vitest.eval.config.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",

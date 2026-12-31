@@ -1,0 +1,42 @@
+name: CI
+
+# Runs on every push to main and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  web:
+    name: TypeScript checks and unit tests
+    runs-on: ubuntu-latest
+    env:
+      # Placeholders. `prisma validate` and `prisma generate` only read the
+      # schema; nothing in this job connects to a database.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx prisma validate
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  ml:
+    name: ML pipeline tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # Only what the tests need. torch/transformers (DistilBERT) are deliberately
+      # left out: they are large and the tests cover the TF-IDF pipeline.
+      - run: python -m pip install numpy pandas scikit-learn joblib
+      - run: python -m unittest discover -s ml/tests -v
+      - run: python -m py_compile ml/service/main.py ml/training/*.py ml/evaluation/evaluate.py ml/inference/predict.py

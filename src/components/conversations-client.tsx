@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import ReactMarkdown from "react-markdown";
+import { MarkdownContent } from "./markdown-content";
 import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { useToast } from "./ui/toast";
@@ -130,9 +130,7 @@ export function ConversationsClient() {
                           m.role === "USER" ? "bg-brand-500 text-white" : "bg-paper-dim dark:bg-gray-800"
                         }`}
                       >
-                        <div className="prose-sm dark:prose-invert">
-                          <ReactMarkdown>{m.content}</ReactMarkdown>
-                        </div>
+                        <MarkdownContent text={m.content} />
                       </div>
                       {m.sources.length > 0 && (
                         <div className="mt-1 text-xs text-gray-500 space-y-0.5">

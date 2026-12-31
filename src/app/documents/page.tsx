@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { UploadDropzone } from "@/components/upload-dropzone";
 import { DocumentList } from "@/components/document-list";
 import { PageHeader } from "@/components/page-header";
+import { ProcessingWatcher } from "@/components/processing-watcher";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,13 @@ export default async function DocumentsPage() {
   const documents = await prisma.document.findMany({
     where: { ownerId: user.id },
     orderBy: { createdAt: "desc" },
+    include: {
+      modelPredictions: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { predictedClass: true, confidence: true },
+      },
+    },
   });
 
   return (
@@ -29,6 +37,12 @@ export default async function DocumentsPage() {
           <UploadDropzone />
         </Card>
 
+        <ProcessingWatcher
+          active={documents.some(
+            (d) => d.processingStatus === "UPLOADING" || d.processingStatus === "PROCESSING"
+          )}
+        />
+
         <DocumentList
           documents={documents.map((d) => ({
             id: d.id,
@@ -38,6 +52,8 @@ export default async function DocumentsPage() {
             processingStatus: d.processingStatus,
             pageCount: d.pageCount,
             createdAt: d.createdAt.toISOString(),
+            docClass: d.modelPredictions[0]?.predictedClass ?? null,
+            docClassConfidence: d.modelPredictions[0]?.confidence ?? null,
           }))}
         />
       </div>

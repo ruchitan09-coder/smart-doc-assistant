@@ -31,9 +31,18 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const document = await getOwnedDocument(user.id, params.id);
   if (!document) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { fileName } = await req.json();
-  if (!fileName || typeof fileName !== "string") {
+  let body: { fileName?: unknown } | null = null;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON" }, { status: 400 });
+  }
+  const fileName = typeof body?.fileName === "string" ? body.fileName.trim() : "";
+  if (!fileName) {
     return NextResponse.json({ error: "fileName is required" }, { status: 400 });
+  }
+  if (fileName.length > 255) {
+    return NextResponse.json({ error: "fileName must be 255 characters or fewer" }, { status: 400 });
   }
 
   const updated = await prisma.document.update({

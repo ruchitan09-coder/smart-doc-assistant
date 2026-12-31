@@ -36,6 +36,13 @@ export function UploadDropzone() {
         setStatus(`Upload failed for ${file.name}: ${body.error ?? "unknown error"}`);
         continue;
       }
+      // Start processing from the browser. This is safe to repeat: the server
+      // claims the document atomically, so a second call just gets a 409.
+      // Progress shows up on the page by itself (see ProcessingWatcher).
+      const created = await res.json().catch(() => null);
+      if (created?.document?.id) {
+        fetch(`/api/documents/${created.document.id}/process`, { method: "POST" }).catch(() => {});
+      }
       setStatus(`${file.name} uploaded — processing...`);
     }
     setUploading(false);

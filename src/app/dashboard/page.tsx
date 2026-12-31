@@ -7,13 +7,15 @@ import { Card } from "@/components/ui/card";
 import { UploadDropzone } from "@/components/upload-dropzone";
 import { PageHeader } from "@/components/page-header";
 import { fileTypeIcon, statusPillClass } from "@/lib/ui-helpers";
+import { UsageCard } from "@/components/usage-card";
+import { getUsageSummary } from "@/lib/usage";
 
 export default async function DashboardPage() {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/sign-in");
 
-  const [documentCount, recentDocuments, recentConversations, storageBytes] = await Promise.all([
+  const [documentCount, recentDocuments, recentConversations, storageBytes, usage] = await Promise.all([
     prisma.document.count({ where: { ownerId: user.id } }),
     prisma.document.findMany({
       where: { ownerId: user.id },
@@ -29,6 +31,9 @@ export default async function DashboardPage() {
       where: { ownerId: user.id },
       _sum: { fileSizeBytes: true },
     }),
+    // The usage table comes from the latest migration; if it is not applied yet,
+    // the dashboard still loads and just shows an empty usage card.
+    getUsageSummary(user.id).catch(() => null),
   ]);
 
   const storageMb = ((storageBytes._sum.fileSizeBytes ?? 0) / (1024 * 1024)).toFixed(1);
@@ -57,6 +62,8 @@ export default async function DashboardPage() {
             <p className="text-3xl font-bold mt-1 text-brand-500">{recentConversations.length}</p>
           </Card>
         </div>
+
+        <UsageCard usage={usage} />
 
         <Card className="p-6">
           <h2 className="font-semibold mb-3">Upload a document</h2>

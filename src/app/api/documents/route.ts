@@ -85,23 +85,17 @@ export async function POST(request: Request) {
     },
   });
 
-  // Create the durable job row first -- this is the source of truth for
-  // "this document still needs processing". Even if the instant-trigger
-  // fetch below never completes (cold start timeout, network blip, the
-  // serverless function getting killed), this row stays PENDING and
-  // /api/jobs/run will pick it up and retry with backoff. See
-  // src/lib/process-document.ts and src/app/api/jobs/run/route.ts.
+  // The durable job row is the source of truth for "this document still
+  // needs processing": if the instant attempt (started by the browser right
+  // after this response, see upload-dropzone.tsx) fails, times out, or the
+  // function is killed, /api/jobs/run picks this row up and retries with
+  // backoff. See src/lib/process-document.ts and src/app/api/jobs/run/route.ts.
+  //
+  // Processing is deliberately NOT started from inside this request: on
+  // serverless platforms a fire-and-forget fetch started just before the
+  // response is returned can be frozen/killed before it is even sent, and it
+  // depended on NEXT_PUBLIC_SITE_URL being set correctly.
   await prisma.processingJob.create({ data: { documentId: document.id } });
-
-  // Fire-and-forget instant trigger, purely for fast UX on the happy path --
-  // most documents finish before the next poll of the UI. Its failure is
-  // not load-bearing; the job row above is.
-  fetch(`${process.env.NEXT_PUBLIC_SITE_URL}/api/documents/${document.id}/process`, {
-    method: "POST",
-    headers: { cookie: request.headers.get("cookie") ?? "" },
-  }).catch(() => {
-    // Intentionally ignored -- the ProcessingJob row is the real fallback.
-  });
 
   return NextResponse.json({ document }, { status: 201 });
 }

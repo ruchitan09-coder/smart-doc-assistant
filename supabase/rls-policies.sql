@@ -112,3 +112,17 @@ create policy "processing_job_owner_only" on "ProcessingJob"
 -- RateLimitBucket intentionally has no policy / RLS enabled: it holds no
 -- user-readable data (just a key and a count) and is never queried through
 -- anything but the trusted Prisma connection.
+
+-- Added with the hybrid search / usage tracking / semantic cache upgrade.
+-- Same reasoning as above: the Prisma-based routes bypass RLS and check ownership
+-- in code; these policies are defence in depth for any direct database access.
+alter table "UsageLog" enable row level security;
+alter table "SemanticCacheEntry" enable row level security;
+
+drop policy if exists "usage_log_owner_only" on "UsageLog";
+create policy "usage_log_owner_only" on "UsageLog"
+  for all using (auth.uid()::text = "userId") with check (auth.uid()::text = "userId");
+
+drop policy if exists "semantic_cache_owner_only" on "SemanticCacheEntry";
+create policy "semantic_cache_owner_only" on "SemanticCacheEntry"
+  for all using (auth.uid()::text = "ownerId") with check (auth.uid()::text = "ownerId");
